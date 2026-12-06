@@ -20,13 +20,19 @@ class ReadingCreate(ReadingBase):
     pass
 
 
+# For PATCH: only the fields that are sent get changed
+class ReadingUpdate(BaseModel):
+    sensor: SensorName | None = None
+    content: float | None = None
+
+
 # What the API sends back for a reading, including who sent it
 class ReadingResponse(ReadingBase):
     model_config = ConfigDict(from_attributes=True)
     id: int
     user_id: int
     date_timestamp: datetime
-    author: UserResponse
+    author: UserPublic
 
 
 # Fields every user has
@@ -39,10 +45,22 @@ class UserCreate(UserBase):
     password: str = Field(min_length=8, max_length=128)  # Password must be 8 to 128 characters
 
 
-# What the API sends back for a user (never the password)
-class UserResponse(UserBase):
+# What anyone logged in can see about a user (no email, never the password)
+class UserPublic(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
+    username: str
+
+
+# What a user sees about their own account
+class UserPrivate(UserPublic):
+    email: EmailStr = Field(max_length=320)
+
+
+# For PATCH: only the fields that are sent get changed
+class UserUpdate(BaseModel):
+    username: str | None = Field(default=None, min_length=3, max_length=20)
+    email: EmailStr | None = Field(default=None, max_length=320)
 
 
 # What the login endpoint sends back
