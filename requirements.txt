@@ -1,8 +1,10 @@
 fastapi
 uvicorn[standard]
-sqlalchemy
+sqlalchemy[asyncio]
+aiosqlite
 jinja2
 pydantic[email]
+pydantic-settings
 pwdlib[argon2]
 pyjwt
 python-multipart
