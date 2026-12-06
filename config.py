@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     secret_key: SecretStr
     algorithm: str = "HS256"
     access_token_expire_minutes: int = 30
+    # Send the login cookie only over HTTPS. Set COOKIE_SECURE=true on AWS
+    cookie_secure: bool = False
 
 
 settings = Settings()

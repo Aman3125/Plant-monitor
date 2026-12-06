@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 import jwt
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from pwdlib import PasswordHash
 from sqlalchemy import select
@@ -17,6 +17,9 @@ password_hash = PasswordHash.recommended()
 
 # API requests must send the token from /api/user/token as "Authorization: Bearer <token>"
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/user/token")
+
+# Name of the cookie that keeps a browser logged in to the website pages
+COOKIE_NAME = "access_token"
 
 # Checked when the username does not exist, so a wrong username takes as
 # long as a wrong password and cannot be guessed from the response time.
@@ -57,29 +60,53 @@ def verify_access_token(token: str) -> str | None:
     return payload.get("sub")
 
 
-# Find the logged-in user from the token sent with a request
+# Find the user a token belongs to, or None if the token is missing, fake or expired
+async def get_user_from_token(token: str | None, db: AsyncSession) -> models.User | None:
+    user_id = verify_access_token(token) if token else None
+    try:
+        user_id_int = int(user_id)
+    except (TypeError, ValueError):
+        return None
+    result = await db.execute(select(models.User).where(models.User.id == user_id_int))
+    return result.scalars().first()
+
+
+# Find the logged-in user from the token sent with an API request
 async def get_current_user(
     token: Annotated[str, Depends(oauth2_scheme)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> models.User:
-    not_logged_in = HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Not logged in, or the login has expired",
-        headers={"WWW-Authenticate": "Bearer"},
-    )
-    user_id = verify_access_token(token)
-    if user_id is None:
-        raise not_logged_in
-    try:
-        user_id_int = int(user_id)
-    except (TypeError, ValueError):
-        raise not_logged_in
-    result = await db.execute(select(models.User).where(models.User.id == user_id_int))
-    user = result.scalars().first()
+    user = await get_user_from_token(token, db)
     if not user:
-        raise not_logged_in
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Not logged in, or the login has expired",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     return user
 
 
-# Add "current_user: CurrentUser" to a route to make it need a login
+# Add "current_user: CurrentUser" to an API route to make it need a login
 CurrentUser = Annotated[models.User, Depends(get_current_user)]
+
+
+# Raised when someone who is not logged in opens a website page.
+# main.py turns it into a redirect to the login page
+class LoginRequired(Exception):
+    pass
+
+
+# Find the logged-in user from the login cookie sent by the browser.
+# The cookie is only used to show pages; changing data always needs the Bearer token
+async def get_page_user(
+    request: Request,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> models.User:
+    user = await get_user_from_token(request.cookies.get(COOKIE_NAME), db)
+    if not user:
+        raise LoginRequired
+    return user
+
+
+# Add "current_user: PageUser" to a web page to make it need a login
+PageUser = Annotated[models.User, Depends(get_page_user)]

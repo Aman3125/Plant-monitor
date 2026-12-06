@@ -4,14 +4,15 @@ Register and login are open to everyone. Every other route needs a login.
 """
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 import models
-from auth import DUMMY_HASH, CurrentUser, create_access_token, hash_password, verify_password
+from auth import COOKIE_NAME, DUMMY_HASH, CurrentUser, create_access_token, hash_password, verify_password
+from config import settings
 from database import get_db
 from schemas import ReadingResponse, Token, UserCreate, UserPrivate, UserPublic, UserUpdate
 
@@ -45,9 +46,14 @@ async def create_user(user: UserCreate, db: Annotated[AsyncSession, Depends(get_
     return new_user
 
 
-# Log in with a username and password to get a token back
+# Log in with a username and password to get a token back.
+# The token is also saved in a cookie so the browser can open the website pages
 @router.post("/token", response_model=Token)
-async def login(form_data: Annotated[OAuth2PasswordRequestForm, Depends()], db: Annotated[AsyncSession, Depends(get_db)]):
+async def login(
+    form_data: Annotated[OAuth2PasswordRequestForm, Depends()],
+    response: Response,
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
     result = await db.execute(select(models.User).where(func.lower(models.User.username) == form_data.username.lower()))
     user = result.scalars().first()
     # Always check a hash, even for an unknown username, so both cases take the same time
@@ -59,7 +65,22 @@ async def login(form_data: Annotated[OAuth2PasswordRequestForm, Depends()], db: 
             detail="Incorrect username or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    return Token(access_token=create_access_token({"sub": str(user.id)}), token_type="bearer")
+    access_token = create_access_token({"sub": str(user.id)})
+    response.set_cookie(
+        COOKIE_NAME,
+        access_token,
+        max_age=settings.access_token_expire_minutes * 60,
+        httponly=True,  # JavaScript cannot read it, so a script injected into a page cannot steal it
+        samesite="lax",  # Not sent with requests started by other websites
+        secure=settings.cookie_secure,  # Only sent over HTTPS once COOKIE_SECURE=true
+    )
+    return Token(access_token=access_token, token_type="bearer")
+
+
+# Log out of the website by deleting the login cookie
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+async def logout(response: Response):
+    response.delete_cookie(COOKIE_NAME, httponly=True, samesite="lax", secure=settings.cookie_secure)
 
 
 # Show who is logged in, with their email
