@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
 
@@ -16,7 +17,10 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 import models
 from auth import COOKIE_NAME, LoginRequired, PageUser, get_user_from_token
 from database import Base, engine, get_db
-from routers import reading, user
+from routers import alert, command, reading, user
+from routers.alert import alerts_query
+from routers.command import commands_query
+from sensor_limits import SENSORS, get_status
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
@@ -43,24 +47,17 @@ templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 # The JSON API lives in the routers folder
 app.include_router(user.router, prefix="/api/user", tags=["user"])
 app.include_router(reading.router, prefix="/api/reading", tags=["reading"])
+app.include_router(alert.router, prefix="/api/alert", tags=["alert"])
+app.include_router(command.router, prefix="/api/command", tags=["command"])
 
-# The sensors on the plant monitor, with the range that is healthy for the plant.
-# Keep the names the same as SensorName in schemas.py
-SENSORS = {
-    "temperature": {"unit": "°C", "low": 10, "high": 30},
-    "humidity": {"unit": "%", "low": 30, "high": 80},
-    "light": {"unit": "%", "low": 20, "high": 100},
-}
+# How many points each history chart on the dashboard shows
+CHART_POINTS = 100
 
-
-# Compare a reading with the healthy range: "Too low", "Too high" or "OK"
-def get_status(sensor: str, value: float) -> str:
-    limits = SENSORS[sensor]
-    if value < limits["low"]:
-        return "Too low"
-    if value > limits["high"]:
-        return "Too high"
-    return "OK"
+# Turn a time into milliseconds for the charts. SQLite drops the time zone, so treat it as UTC
+def to_milliseconds(when: datetime) -> int:
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=UTC)
+    return int(when.timestamp() * 1000)
 
 
 # Readings with their author loaded, newest first.
@@ -107,7 +104,8 @@ async def render_sensor_table(request: Request, db: AsyncSession, sensor_name: s
 
 # ----- Web pages -----
 
-# The dashboard: latest value of each sensor and the 20 newest readings
+# The dashboard: latest value of each sensor, history charts, alerts, test buttons
+# and the 20 newest readings
 @app.get("/", include_in_schema=False, name="home")
 @app.get("/sensor_readings", include_in_schema=False, name="sensor_readings")
 async def home(request: Request, current_user: PageUser, db: Annotated[AsyncSession, Depends(get_db)]):
@@ -123,14 +121,44 @@ async def home(request: Request, current_user: PageUser, db: Annotated[AsyncSess
             "status": get_status(name, reading_row.content) if reading_row else "No data",
         })
 
+    # The newest readings of each sensor for the history charts, oldest first
+    chart_data = {}
+    for name, info in SENSORS.items():
+        result = await db.execute(readings_query().where(models.Reading.sensor == name).limit(CHART_POINTS))
+        points = [[to_milliseconds(r.date_timestamp), r.content] for r in reversed(result.scalars().all())]
+        chart_data[name] = {"unit": info["unit"], "low": info["low"], "high": info["high"], "points": points}
+
+    # The 5 newest alerts and the 5 newest test commands
+    recent_alerts = (await db.execute(alerts_query().limit(5))).scalars().all()
+    recent_commands = (await db.execute(commands_query().limit(5))).scalars().all()
+
     # The 20 newest readings from all sensors
     result = await db.execute(readings_query().limit(20))
     sensor_readings = result.scalars().all()
     return templates.TemplateResponse(
         request,
         "home.html",
-        {"latest": latest, "sensor_readings": sensor_readings, "sensors": SENSORS, "title": "Plant Monitor",
-         "current_user": current_user},
+        {
+            "latest": latest,
+            "chart_data": chart_data,
+            "recent_alerts": recent_alerts,
+            "recent_commands": recent_commands,
+            "sensor_readings": sensor_readings,
+            "sensors": SENSORS,
+            "title": "Plant Monitor",
+            "current_user": current_user,
+        },
+    )
+
+
+# Every alert, newest first
+@app.get("/alerts", include_in_schema=False, name="alerts_page")
+async def alerts_page(request: Request, current_user: PageUser, db: Annotated[AsyncSession, Depends(get_db)]):
+    result = await db.execute(alerts_query())
+    return templates.TemplateResponse(
+        request,
+        "alerts.html",
+        {"alerts": result.scalars().all(), "sensors": SENSORS, "title": "Alerts", "current_user": current_user},
     )
 
 

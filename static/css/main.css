@@ -34,3 +34,17 @@ body {
 .article-title:hover {
   text-decoration: underline;
 }
+
+/* Height of each history chart on the dashboard */
+.chart-box {
+  position: relative;
+  height: 180px;
+}
+
+/* Small dashed line used as the key for the healthy range under each chart title */
+.limit-key {
+  display: inline-block;
+  width: 1.25rem;
+  border-top: 1px dashed var(--bs-secondary-color);
+  vertical-align: middle;
+}

@@ -1,0 +1,48 @@
+{% extends "layout.html" %}
+{# Every alert, newest first. An alert is saved when a reading is outside the healthy range #}
+{% block content %}
+  <h1 class="mb-2">Alerts</h1>
+  <p class="text-body-secondary mb-4">
+    Every reading that was outside the healthy range, newest first.
+  </p>
+
+  {% if alerts %}
+    <div class="content-section py-3 px-4 mb-4">
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+          <thead>
+            <tr>
+              <th scope="col">Time</th>
+              <th scope="col">Sensor</th>
+              <th scope="col" class="text-end">Value</th>
+              <th scope="col">Healthy range</th>
+              <th scope="col">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for alert in alerts %}
+              {% set info = sensors[alert.reading.sensor] %}
+              <tr>
+                <td>
+                  <a class="article-title" href="{{ url_for('sensor_reading_page', sensor_reading_id=alert.reading.id) }}">
+                    {{ alert.date_timestamp.strftime('%d %b %Y, %H:%M') }}
+                  </a>
+                </td>
+                <td class="text-capitalize">{{ alert.reading.sensor }}</td>
+                <td class="text-end">{{ "%.1f"|format(alert.reading.content) }} {{ info.unit }}</td>
+                <td class="text-body-secondary">{{ info.low }}–{{ info.high }} {{ info.unit }}</td>
+                <td>
+                  <span class="badge bg-danger">{{ "▲" if alert.status == "Too high" else "▼" }} {{ alert.status }}</span>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  {% else %}
+    <div class="content-section py-3 px-4 mb-4">
+      <p class="mb-0">No alerts. Every reading has been in the healthy range. 🌱</p>
+    </div>
+  {% endif %}
+{% endblock content %}

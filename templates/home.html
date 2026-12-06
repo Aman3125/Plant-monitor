@@ -22,6 +22,82 @@
     {% endfor %}
   </div>
 
+  <!-- History charts: one per sensor, because each has its own unit -->
+  <h2 class="mb-3">History</h2>
+  {% for name, data in chart_data.items() %}
+    <section class="content-section py-3 px-4 mb-3">
+      <div class="d-flex justify-content-between align-items-baseline flex-wrap gap-2">
+        <h5 class="text-capitalize mb-0">{{ name }} ({{ data.unit }})</h5>
+        <small class="text-body-secondary">
+          <span class="limit-key"></span> Healthy range {{ data.low }}–{{ data.high }} {{ data.unit }}
+          · <a class="article-title" href="{{ url_for(name ~ '_page') }}">View table</a>
+        </small>
+      </div>
+      {% if data.points %}
+        <div class="chart-box mt-2">
+          <canvas id="chart-{{ name }}" role="img"
+                  aria-label="{{ name }} over time. The table view has every value."></canvas>
+        </div>
+      {% else %}
+        <p class="text-body-secondary mt-2 mb-0">No readings yet.</p>
+      {% endif %}
+    </section>
+  {% endfor %}
+  {# The chart numbers, read by the script below. tojson makes them safe to put in the page #}
+  <script id="chartData" type="application/json">{{ chart_data|tojson }}</script>
+
+  <!-- The newest alerts -->
+  <div class="d-flex justify-content-between align-items-baseline mt-4 mb-3">
+    <h2 class="mb-0">Recent alerts</h2>
+    <a class="article-title" href="{{ url_for('alerts_page') }}">See all alerts</a>
+  </div>
+  <div class="content-section py-2 px-4 mb-4">
+    {% for alert in recent_alerts %}
+      <div class="d-flex justify-content-between align-items-center py-2{% if not loop.last %} border-bottom{% endif %}">
+        <div>
+          <span class="badge bg-danger me-2">{{ "▲" if alert.status == "Too high" else "▼" }} {{ alert.status }}</span>
+          <a class="article-title text-capitalize" href="{{ url_for('sensor_reading_page', sensor_reading_id=alert.reading.id) }}">{{ alert.reading.sensor }}</a>
+          {{ "%.1f"|format(alert.reading.content) }} {{ sensors[alert.reading.sensor].unit }}
+        </div>
+        <small class="text-body-secondary">{{ alert.date_timestamp.strftime('%d %b, %H:%M') }}</small>
+      </div>
+    {% else %}
+      <p class="text-body-secondary my-2">No alerts. Every reading has been in the healthy range.</p>
+    {% endfor %}
+  </div>
+
+  <!-- Test buttons for the hardware on the Raspberry Pi -->
+  <h2 class="mb-3">Test the hardware</h2>
+  <div class="content-section py-3 px-4 mb-4">
+    <p class="text-body-secondary">
+      Press a button to send a test command to the plant monitor.
+      The Raspberry Pi will pick it up once it is connected.
+    </p>
+    <div class="d-flex flex-wrap gap-2 mb-3">
+      <button type="button" class="btn btn-outline-primary test-btn" data-action="buzzer">🔔 Buzzer</button>
+      <button type="button" class="btn btn-outline-danger test-btn" data-action="red_led">🔴 Red LED</button>
+      <button type="button" class="btn btn-outline-success test-btn" data-action="green_led">🟢 Green LED</button>
+    </div>
+    <h6 class="mb-2">Recent commands</h6>
+    {% set action_names = {"buzzer": "Buzzer", "red_led": "Red LED", "green_led": "Green LED"} %}
+    <ul class="list-unstyled mb-0" id="commandList">
+      {% for cmd in recent_commands %}
+        <li class="d-flex justify-content-between py-1">
+          <span>
+            {{ action_names[cmd.action] }}
+            <small class="text-body-secondary">by {{ cmd.author.username }}</small>
+          </span>
+          <span>
+            <span class="badge {{ 'bg-success' if cmd.sent else 'bg-secondary' }}">{{ "Sent" if cmd.sent else "Waiting for Pi" }}</span>
+            <small class="text-body-secondary ms-2">{{ cmd.date_timestamp.strftime('%d %b, %H:%M') }}</small>
+          </span>
+        </li>
+      {% else %}
+        <li class="text-body-secondary" id="noCommands">No commands yet.</li>
+      {% endfor %}
+    </ul>
+  </div>
+
   <!-- The 20 newest readings from all sensors -->
   <h2 class="mb-3">Recent readings</h2>
   {% for sensor_reading in sensor_readings %}
@@ -42,3 +118,77 @@
     <p class="text-body-secondary">No readings yet. Run <code>python seed.py</code> to add some fake ones.</p>
   {% endfor %}
 {% endblock content %}
+
+{% block scripts %}
+  <!-- Chart.js draws the history charts. integrity makes the browser check the file was not changed -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"
+          integrity="sha384-vsrfeLOOY6KuIYKDlmVH5UiBmgIdB1oEf7p01YgWHuqmOHfZr374+odEv96n9tNC"
+          crossorigin="anonymous"></script>
+  <script type="module">
+    import { drawHistoryCharts } from '/static/js/charts.js';
+    import { getToken, logout } from '/static/js/auth.js';
+    import { getErrorMessage, showError, showSuccess } from '/static/js/utils.js';
+
+    drawHistoryCharts(JSON.parse(document.getElementById('chartData').textContent));
+
+    // Friendly names for the test commands
+    const ACTION_NAMES = { buzzer: 'Buzzer', red_led: 'Red LED', green_led: 'Green LED' };
+
+    // Add a command to the top of the "Recent commands" list
+    function addCommandToList(cmd) {
+      document.getElementById('noCommands')?.remove();
+      const item = document.createElement('li');
+      item.className = 'd-flex justify-content-between py-1';
+      const left = document.createElement('span');
+      left.textContent = `${ACTION_NAMES[cmd.action]} `;
+      const by = document.createElement('small');
+      by.className = 'text-body-secondary';
+      by.textContent = `by ${cmd.author.username}`;
+      left.append(by);
+      const right = document.createElement('span');
+      const badge = document.createElement('span');
+      badge.className = 'badge bg-secondary';
+      badge.textContent = 'Waiting for Pi';
+      const time = document.createElement('small');
+      time.className = 'text-body-secondary ms-2';
+      time.textContent = 'just now';
+      right.append(badge, time);
+      item.append(left, right);
+      document.getElementById('commandList').prepend(item);
+    }
+
+    // Send a test command with POST /api/command
+    document.querySelectorAll('.test-btn').forEach((button) => {
+      button.addEventListener('click', async () => {
+        const token = getToken();
+        if (!token) {
+          logout();
+          return;
+        }
+        button.disabled = true;
+        try {
+          const response = await fetch('/api/command', {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: button.dataset.action }),
+          });
+          if (response.status === 401) {
+            logout();
+            return;
+          }
+          if (response.ok) {
+            const cmd = await response.json();
+            addCommandToList(cmd);
+            showSuccess(`${ACTION_NAMES[cmd.action]} test command saved.`);
+          } else {
+            showError(getErrorMessage(await response.json()));
+          }
+        } catch (error) {
+          showError('Network error. Please check your connection and try again.');
+        } finally {
+          button.disabled = false;
+        }
+      });
+    });
+  </script>
+{% endblock scripts %}
