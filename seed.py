@@ -13,6 +13,7 @@ from sqlalchemy import select
 import models
 from auth import hash_password
 from database import AsyncSessionLocal, Base, engine
+from sensor_limits import update_alert
 
 # Password for the test user. Set PLANT_PI_PASSWORD to choose your own.
 PLANT_PI_PASSWORD = os.environ.get("PLANT_PI_PASSWORD", "plantpi-test-1")
@@ -43,18 +44,23 @@ async def seed():
 
         now = datetime.now(UTC)
 
+        # Save a reading, with an alert if it is outside the healthy range
+        def add_reading(sensor: str, value: float, when: datetime):
+            reading = models.Reading(sensor=sensor, content=value, user_id=user.id, date_timestamp=when)
+            update_alert(reading)
+            db.add(reading)
+
         # 30 readings of each sensor, one every 10 minutes
         for i in range(30):
             when = now - timedelta(minutes=10 * (30 - i))
-            db.add(models.Reading(sensor="temperature", content=round(random.uniform(18, 26), 1),
-                                  user_id=user.id, date_timestamp=when))
-            db.add(models.Reading(sensor="humidity", content=round(random.uniform(45, 65), 1),
-                                  user_id=user.id, date_timestamp=when))
-            db.add(models.Reading(sensor="light", content=round(random.uniform(40, 90), 1),
-                                  user_id=user.id, date_timestamp=when))
+            add_reading("temperature", round(random.uniform(18, 26), 1), when)
+            add_reading("humidity", round(random.uniform(45, 65), 1), when)
+            # Light drops below the healthy range for half an hour, so there are some old alerts
+            light = round(random.uniform(8, 15), 1) if 12 <= i <= 14 else round(random.uniform(40, 90), 1)
+            add_reading("light", light, when)
 
         # One hot reading as the latest, so the dashboard shows an alert
-        db.add(models.Reading(sensor="temperature", content=32.5, user_id=user.id, date_timestamp=now))
+        add_reading("temperature", 32.5, now)
 
         await db.commit()
         print(f"Added a user (plant_pi, password: {PLANT_PI_PASSWORD}) and fake readings.")

@@ -3,8 +3,11 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, EmailStr
 from datetime import datetime
 
-# Keep this list the same as the SENSORS dictionary in main.py
+# Keep this list the same as the SENSORS dictionary in sensor_limits.py
 SensorName = Literal["temperature", "humidity", "light"]
+
+# The parts on the Raspberry Pi that the dashboard test buttons can turn on
+CommandAction = Literal["buzzer", "red_led", "green_led"]
 
 
 # The data checks for requests and responses. FastAPI rejects anything that does not fit.
@@ -61,6 +64,30 @@ class UserPrivate(UserPublic):
 class UserUpdate(BaseModel):
     username: str | None = Field(default=None, min_length=3, max_length=20)
     email: EmailStr | None = Field(default=None, max_length=320)
+
+
+# What the API sends back for an alert, with the reading that caused it
+class AlertResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    status: str
+    date_timestamp: datetime
+    reading: ReadingResponse
+
+
+# A test command from the dashboard
+class CommandCreate(BaseModel):
+    action: CommandAction
+
+
+# What the API sends back for a command
+class CommandResponse(CommandCreate):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    sent: bool
+    user_id: int
+    date_timestamp: datetime
+    author: UserPublic
 
 
 # What the login endpoint sends back

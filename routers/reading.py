@@ -1,4 +1,7 @@
-"""API routes for sensor readings, mounted at /api/reading. Every route needs a login."""
+"""API routes for sensor readings, mounted at /api/reading. Every route needs a login.
+
+Saving or changing a reading also saves or removes its alert.
+"""
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -10,13 +13,19 @@ import models
 from auth import CurrentUser
 from database import get_db
 from schemas import ReadingCreate, ReadingResponse, ReadingUpdate
+from sensor_limits import update_alert
 
 router = APIRouter()
 
 
-# Find a reading the logged-in user owns, or stop with 404 / 403
+# Find a reading the logged-in user owns, or stop with 404 / 403.
+# Its alert is loaded too, so update_alert() can change it
 async def get_own_reading(reading_id: int, current_user: models.User, db: AsyncSession) -> models.Reading:
-    result = await db.execute(select(models.Reading).where(models.Reading.id == reading_id))
+    result = await db.execute(
+        select(models.Reading)
+        .where(models.Reading.id == reading_id)
+        .options(selectinload(models.Reading.alert))
+    )
     reading = result.scalars().first()
     if not reading:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Reading not found")
@@ -59,6 +68,7 @@ async def create_reading(reading: ReadingCreate, current_user: CurrentUser, db: 
         content=reading.content,
         user_id=current_user.id,
     )
+    update_alert(new_reading)
     db.add(new_reading)
     await db.commit()
     await db.refresh(new_reading, attribute_names=["author"])
@@ -76,6 +86,7 @@ async def update_reading_full(
     reading = await get_own_reading(reading_id, current_user, db)
     reading.sensor = reading_data.sensor
     reading.content = reading_data.content
+    update_alert(reading)
     await db.commit()
     await db.refresh(reading, attribute_names=["author"])
     return reading
@@ -94,6 +105,7 @@ async def update_reading_partial(
         if value is None:
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=f"{field} cannot be empty")
         setattr(reading, field, value)
+    update_alert(reading)
     await db.commit()
     await db.refresh(reading, attribute_names=["author"])
     return reading
