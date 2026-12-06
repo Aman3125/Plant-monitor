@@ -5,6 +5,7 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
+from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
@@ -13,6 +14,7 @@ from sqlalchemy.orm import selectinload
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import models
+from auth import COOKIE_NAME, LoginRequired, PageUser, get_user_from_token
 from database import Base, engine, get_db
 from routers import reading, user
 
@@ -72,7 +74,7 @@ def readings_query():
 
 
 # Shared code that builds the table page for any one sensor
-async def render_sensor_table(request: Request, db: AsyncSession, sensor_name: str):
+async def render_sensor_table(request: Request, db: AsyncSession, sensor_name: str, current_user: models.User):
     """Show every reading for one sensor in a table, with a short summary on top."""
     info = SENSORS[sensor_name]
     result = await db.execute(readings_query().where(models.Reading.sensor == sensor_name))
@@ -98,6 +100,7 @@ async def render_sensor_table(request: Request, db: AsyncSession, sensor_name: s
             "rows": rows,
             "summary": summary,
             "title": sensor_name.capitalize(),
+            "current_user": current_user,
         },
     )
 
@@ -107,7 +110,7 @@ async def render_sensor_table(request: Request, db: AsyncSession, sensor_name: s
 # The dashboard: latest value of each sensor and the 20 newest readings
 @app.get("/", include_in_schema=False, name="home")
 @app.get("/sensor_readings", include_in_schema=False, name="sensor_readings")
-async def home(request: Request, db: Annotated[AsyncSession, Depends(get_db)]):
+async def home(request: Request, current_user: PageUser, db: Annotated[AsyncSession, Depends(get_db)]):
     # Latest reading for each sensor
     latest = []
     for name, info in SENSORS.items():
@@ -126,29 +129,32 @@ async def home(request: Request, db: Annotated[AsyncSession, Depends(get_db)]):
     return templates.TemplateResponse(
         request,
         "home.html",
-        {"latest": latest, "sensor_readings": sensor_readings, "sensors": SENSORS, "title": "Plant Monitor"},
+        {"latest": latest, "sensor_readings": sensor_readings, "sensors": SENSORS, "title": "Plant Monitor",
+         "current_user": current_user},
     )
 
 
 # One page per sensor, each using render_sensor_table()
 @app.get("/sensor/temperature", include_in_schema=False, name="temperature_page")
-async def temperature_page(request: Request, db: Annotated[AsyncSession, Depends(get_db)]):
-    return await render_sensor_table(request, db, "temperature")
+async def temperature_page(request: Request, current_user: PageUser, db: Annotated[AsyncSession, Depends(get_db)]):
+    return await render_sensor_table(request, db, "temperature", current_user)
 
 
 @app.get("/sensor/humidity", include_in_schema=False, name="humidity_page")
-async def humidity_page(request: Request, db: Annotated[AsyncSession, Depends(get_db)]):
-    return await render_sensor_table(request, db, "humidity")
+async def humidity_page(request: Request, current_user: PageUser, db: Annotated[AsyncSession, Depends(get_db)]):
+    return await render_sensor_table(request, db, "humidity", current_user)
 
 
 @app.get("/sensor/light", include_in_schema=False, name="light_page")
-async def light_page(request: Request, db: Annotated[AsyncSession, Depends(get_db)]):
-    return await render_sensor_table(request, db, "light")
+async def light_page(request: Request, current_user: PageUser, db: Annotated[AsyncSession, Depends(get_db)]):
+    return await render_sensor_table(request, db, "light", current_user)
 
 
 # Page for one single reading
 @app.get("/sensor_reading/{sensor_reading_id}", include_in_schema=False)
-async def sensor_reading_page(request: Request, sensor_reading_id: int, db: Annotated[AsyncSession, Depends(get_db)]):
+async def sensor_reading_page(
+    request: Request, sensor_reading_id: int, current_user: PageUser, db: Annotated[AsyncSession, Depends(get_db)]
+):
     result = await db.execute(readings_query().where(models.Reading.id == sensor_reading_id))
     sensor_reading = result.scalars().first()
     if sensor_reading:
@@ -160,6 +166,7 @@ async def sensor_reading_page(request: Request, sensor_reading_id: int, db: Anno
                 "unit": SENSORS[sensor_reading.sensor]["unit"],
                 "status": get_status(sensor_reading.sensor, sensor_reading.content),
                 "title": sensor_reading.sensor[:50],
+                "current_user": current_user,
             },
         )
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sensor reading not found")
@@ -167,7 +174,9 @@ async def sensor_reading_page(request: Request, sensor_reading_id: int, db: Anno
 
 # Page listing every reading sent by one user
 @app.get("/user/{user_id}/readings", include_in_schema=False, name="user_readings")
-async def user_readings_page(request: Request, user_id: int, db: Annotated[AsyncSession, Depends(get_db)]):
+async def user_readings_page(
+    request: Request, user_id: int, current_user: PageUser, db: Annotated[AsyncSession, Depends(get_db)]
+):
     result = await db.execute(select(models.User).where(models.User.id == user_id))
     page_user = result.scalars().first()
     if not page_user:
@@ -177,11 +186,41 @@ async def user_readings_page(request: Request, user_id: int, db: Annotated[Async
     return templates.TemplateResponse(
         request,
         "user_readings.html",
-        {"readings": readings, "user": page_user, "sensors": SENSORS, "title": f"{page_user.username}'s Readings"},
+        {"readings": readings, "user": page_user, "sensors": SENSORS, "title": f"{page_user.username}'s Readings",
+         "current_user": current_user},
     )
 
 
+# ----- Login, register and account pages -----
+
+# Login and register pages are open to everyone. Someone already logged in goes to the dashboard
+@app.get("/login", include_in_schema=False, name="login_page")
+async def login_page(request: Request, db: Annotated[AsyncSession, Depends(get_db)]):
+    if await get_user_from_token(request.cookies.get(COOKIE_NAME), db):
+        return RedirectResponse(request.url_for("home"), status_code=status.HTTP_303_SEE_OTHER)
+    return templates.TemplateResponse(request, "login.html", {"title": "Login"})
+
+
+@app.get("/register", include_in_schema=False, name="register_page")
+async def register_page(request: Request, db: Annotated[AsyncSession, Depends(get_db)]):
+    if await get_user_from_token(request.cookies.get(COOKIE_NAME), db):
+        return RedirectResponse(request.url_for("home"), status_code=status.HTTP_303_SEE_OTHER)
+    return templates.TemplateResponse(request, "register.html", {"title": "Register"})
+
+
+# The account page: change your username or email, log out or delete your account
+@app.get("/account", include_in_schema=False, name="account_page")
+async def account_page(request: Request, current_user: PageUser):
+    return templates.TemplateResponse(request, "account.html", {"title": "Account", "current_user": current_user})
+
+
 # ----- Error handling -----
+
+# Someone who is not logged in opened a page: send them to the login page
+@app.exception_handler(LoginRequired)
+async def login_required_handler(request: Request, exception: LoginRequired):
+    return RedirectResponse(request.url_for("login_page"), status_code=status.HTTP_303_SEE_OTHER)
+
 
 # Errors like 404: the API gets FastAPI's normal JSON, web pages get the error.html page
 @app.exception_handler(StarletteHTTPException)

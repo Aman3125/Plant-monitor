@@ -46,13 +46,17 @@
           </button>
           <div class="collapse navbar-collapse" id="navbarToggle">
             {% set current_path = request.url.path %}
-            {# Navigation tabs. Each sensor table gets its own tab here #}
-            {% set nav_tabs = [
-              ("Home", url_for("home").path),
-              ("Temperature", url_for("temperature_page").path),
-              ("Humidity", url_for("humidity_page").path),
-              ("Light", url_for("light_page").path),
-            ] %}
+            {# Navigation tabs, only shown when logged in. Each sensor table gets its own tab here #}
+            {% if current_user is defined and current_user %}
+              {% set nav_tabs = [
+                ("Home", url_for("home").path),
+                ("Temperature", url_for("temperature_page").path),
+                ("Humidity", url_for("humidity_page").path),
+                ("Light", url_for("light_page").path),
+              ] %}
+            {% else %}
+              {% set nav_tabs = [] %}
+            {% endif %}
             <div class="navbar-nav me-auto">
               {% for label, path in nav_tabs %}
                 {% set is_active = current_path == path
@@ -64,7 +68,17 @@
               {% endfor %}
             </div>
             <!-- Navbar Right Side -->
-            <div class="navbar-nav">
+            <div class="navbar-nav align-items-md-center">
+              {% if current_user is defined and current_user %}
+                <!-- Shown when logged in -->
+                <span class="navbar-text me-md-3">Hi, {{ current_user.username }}</span>
+                <a class="btn btn-light mb-2 mb-md-0 me-md-2" href="{{ url_for("account_page") }}">Account</a>
+                <button class="btn btn-outline-light mb-2 mb-md-0 me-md-3" type="button" id="logoutBtn">Logout</button>
+              {% elif request.url.path not in ["/login", "/register"] %}
+                <!-- Shown when logged out -->
+                <a class="btn btn-outline-light mb-2 mb-md-0 me-md-2" href="{{ url_for("login_page") }}">Login</a>
+                <a class="btn btn-light mb-2 mb-md-0 me-md-3" href="{{ url_for("register_page") }}">Register</a>
+              {% endif %}
               <div class="nav-item dropdown">
                 <a class="nav-link dropdown-toggle"
                    href="#"
@@ -123,6 +137,42 @@
       </div>
     </footer>
 
+    <!-- Success popup, filled in by showSuccess() in utils.js -->
+    <div class="modal fade" id="successModal" tabindex="-1" aria-labelledby="successModalLabel" aria-hidden="true">
+      <div class="modal-dialog">
+        <div class="modal-content">
+          <div class="modal-header bg-success text-white">
+            <h5 class="modal-title" id="successModalLabel">Success</h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            <p id="successMessage" class="fs-5"></p>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Error popup, filled in by showError() in utils.js -->
+    <div class="modal fade" id="errorModal" tabindex="-1" aria-labelledby="errorModalLabel" aria-hidden="true">
+      <div class="modal-dialog">
+        <div class="modal-content">
+          <div class="modal-header bg-danger text-white">
+            <h5 class="modal-title" id="errorModalLabel">Error</h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            <p id="errorMessage" class="fs-5"></p>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- Set the current year in the footer -->
     <script>document.getElementById('year').textContent = new Date().getFullYear();</script>
 
@@ -155,5 +205,17 @@
       // Initialize
       setTheme(localStorage.getItem('theme') || 'auto');
     </script>
+
+    {% if current_user is defined and current_user %}
+      <!-- Logout button in the navbar -->
+      <script type="module">
+        import { logout } from '/static/js/auth.js';
+        document.getElementById('logoutBtn').addEventListener('click', logout);
+      </script>
+    {% endif %}
+
+    <!-- Each page's own scripts go here -->
+    {% block scripts %}
+    {% endblock scripts %}
   </body>
 </html>

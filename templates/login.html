@@ -1,0 +1,51 @@
+{% extends "layout.html" %}
+{# Login page: sends the username and password to /api/user/token #}
+{% block content %}
+  <div class="content-section py-3 px-4 mb-4">
+    <h2 class="mb-4">Login</h2>
+    <form id="loginForm">
+      <div class="mb-3">
+        <label for="username" class="form-label">Username</label>
+        <input type="text" class="form-control" id="username" name="username" required autocomplete="username">
+      </div>
+      <div class="mb-3">
+        <label for="password" class="form-label">Password</label>
+        <input type="password" class="form-control" id="password" name="password" required autocomplete="current-password">
+      </div>
+      <button type="submit" class="btn btn-primary">Login</button>
+    </form>
+    <p class="mt-3 mb-0">
+      Don't have an account? <a href="{{ url_for("register_page") }}">Register here</a>
+    </p>
+  </div>
+{% endblock content %}
+
+{% block scripts %}
+  <script type="module">
+    import { setToken } from '/static/js/auth.js';
+    import { getErrorMessage, showError } from '/static/js/utils.js';
+
+    const loginForm = document.getElementById('loginForm');
+
+    loginForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      try {
+        // OAuth2PasswordRequestForm expects form data, not JSON
+        const response = await fetch('/api/user/token', {
+          method: 'POST',
+          body: new FormData(loginForm),
+        });
+        if (response.ok) {
+          // Keep the token for API calls. The server has also set the login cookie
+          const data = await response.json();
+          setToken(data.access_token);
+          window.location.href = '/';
+        } else {
+          showError(getErrorMessage(await response.json()));
+        }
+      } catch (error) {
+        showError('Network error. Please check your connection and try again.');
+      }
+    });
+  </script>
+{% endblock scripts %}
