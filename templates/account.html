@@ -1,0 +1,140 @@
+{% extends "layout.html" %}
+{# Account page: change your username or email, log out, or delete your account #}
+{% block content %}
+  <div class="content-section py-3 px-4 mb-4">
+    <h2 class="mb-4">Account Settings</h2>
+
+    <!-- Who is logged in -->
+    <div class="mb-4">
+      <h5 id="displayUsername" class="mb-0">{{ current_user.username }}</h5>
+      <p id="displayEmail" class="text-body-secondary mb-0">{{ current_user.email }}</p>
+    </div>
+
+    <!-- Change username or email -->
+    <div class="mb-4">
+      <h5>Update Profile</h5>
+      <form id="updateProfileForm">
+        <div class="mb-3">
+          <label for="username" class="form-label">Username</label>
+          <input type="text" class="form-control" id="username" name="username"
+                 value="{{ current_user.username }}" required minlength="3" maxlength="20" autocomplete="username">
+        </div>
+        <div class="mb-3">
+          <label for="email" class="form-label">Email</label>
+          <input type="email" class="form-control" id="email" name="email"
+                 value="{{ current_user.email }}" required maxlength="320" autocomplete="email">
+        </div>
+        <button type="submit" class="btn btn-primary">Update Profile</button>
+      </form>
+    </div>
+    <hr>
+
+    <!-- Log out -->
+    <div class="mb-4">
+      <button type="button" class="btn btn-outline-secondary" id="accountLogoutBtn">Logout</button>
+    </div>
+    <hr>
+
+    <!-- Delete account -->
+    <div class="mb-2">
+      <h5 class="text-danger">Danger Zone</h5>
+      <p class="text-body-secondary">
+        Deleting your account cannot be undone. All your sensor readings will also be deleted.
+      </p>
+      <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#deleteAccountModal">
+        Delete Account
+      </button>
+    </div>
+  </div>
+
+  <!-- Asks "are you sure?" before deleting the account -->
+  <div class="modal fade" id="deleteAccountModal" tabindex="-1" aria-labelledby="deleteAccountModalLabel" aria-hidden="true">
+    <div class="modal-dialog">
+      <div class="modal-content">
+        <div class="modal-header bg-danger text-white">
+          <h5 class="modal-title" id="deleteAccountModalLabel">Delete Account?</h5>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <p class="fs-5">Are you sure? This cannot be undone. All your sensor readings will be deleted.</p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="button" class="btn btn-danger" id="confirmDeleteAccount">Delete Account</button>
+        </div>
+      </div>
+    </div>
+  </div>
+{% endblock content %}
+
+{% block scripts %}
+  <script type="module">
+    import { clearUserCache, getToken, logout } from '/static/js/auth.js';
+    import { getErrorMessage, hideModal, showError, showSuccess } from '/static/js/utils.js';
+
+    // The id of the logged-in user, filled in by the server
+    const currentUserId = {{ current_user.id }};
+
+    // The API needs the Bearer token. Without one, log in again
+    function authHeaders() {
+      const token = getToken();
+      if (!token) {
+        logout();
+        return null;
+      }
+      return { Authorization: `Bearer ${token}` };
+    }
+
+    // Change username or email with PATCH /api/user/{id}
+    const updateForm = document.getElementById('updateProfileForm');
+    updateForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const headers = authHeaders();
+      if (!headers) return;
+
+      try {
+        const response = await fetch(`/api/user/${currentUserId}`, {
+          method: 'PATCH',
+          headers: { ...headers, 'Content-Type': 'application/json' },
+          body: JSON.stringify(Object.fromEntries(new FormData(updateForm).entries())),
+        });
+        if (response.status === 401) {
+          logout();
+          return;
+        }
+        if (response.ok) {
+          const data = await response.json();
+          clearUserCache();
+          document.getElementById('displayUsername').textContent = data.username;
+          document.getElementById('displayEmail').textContent = data.email;
+          showSuccess('Profile updated!');
+        } else {
+          showError(getErrorMessage(await response.json()));
+        }
+      } catch (error) {
+        showError('Network error. Please check your connection and try again.');
+      }
+    });
+
+    document.getElementById('accountLogoutBtn').addEventListener('click', logout);
+
+    // Delete the account with DELETE /api/user/{id}, then log out
+    document.getElementById('confirmDeleteAccount').addEventListener('click', async () => {
+      const headers = authHeaders();
+      if (!headers) return;
+
+      try {
+        const response = await fetch(`/api/user/${currentUserId}`, { method: 'DELETE', headers });
+        if (response.status === 204 || response.status === 401) {
+          logout();
+          return;
+        }
+        hideModal('deleteAccountModal');
+        showError(getErrorMessage(await response.json()));
+      } catch (error) {
+        hideModal('deleteAccountModal');
+        showError('Network error. Please check your connection and try again.');
+      }
+    });
+  </script>
+{% endblock scripts %}
