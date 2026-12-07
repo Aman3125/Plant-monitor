@@ -1,22 +1,17 @@
-"""The website's link to the Raspberry Pi through the MQTT broker (Mosquitto).
+"""The website's link to the Raspberry Pi through the MQTT broker (Mosquitto), using fastapi-mqtt.
 
 Topics:
   plant/readings   Pi -> website   {"temperature": 21.5, "humidity": 48.0, "light": 63.2}
   plant/status     website -> Pi   {"state": "ok" | "alert", "problems": [...]}  (retained)
   plant/commands   website -> Pi   {"id": 7, "action": "buzzer"}
   plant/pi/online  Pi -> website   "online" or "offline"  (retained, "offline" is the Pi's last will)
-
-paho-mqtt runs its own network thread. Messages that need the database are handed
-back to FastAPI's event loop with asyncio.run_coroutine_threadsafe.
 """
 import asyncio
 import json
 import logging
 import secrets
 
-import paho.mqtt.client as mqtt
-from paho.mqtt.enums import CallbackAPIVersion
-from pydantic import ValidationError
+from fastapi_mqtt import FastMQTT, MQTTConfig
 from sqlalchemy import select
 
 import models
@@ -33,10 +28,18 @@ STATUS_TOPIC = "plant/status"
 COMMANDS_TOPIC = "plant/commands"
 PI_ONLINE_TOPIC = "plant/pi/online"
 
-_client: mqtt.Client | None = None
-_loop: asyncio.AbstractEventLoop | None = None
 # True / False once the Pi has said it is online or offline, None if we have not heard yet
 pi_online: bool | None = None
+
+# The website logs in to the broker as the "website" MQTT user
+mqtt_config = MQTTConfig(
+    host=settings.mqtt_host,
+    port=settings.mqtt_port,
+    username=settings.mqtt_username,
+    password=settings.mqtt_password.get_secret_value() if settings.mqtt_password else None,
+    keepalive=30,
+)
+mqtt = FastMQTT(config=mqtt_config, client_id=f"plant-website-{secrets.token_hex(3)}")
 
 
 def is_enabled() -> bool:
@@ -44,15 +47,15 @@ def is_enabled() -> bool:
 
 
 def is_connected() -> bool:
-    return _client is not None and _client.is_connected()
+    return is_enabled() and mqtt.client.is_connected
 
 
 # Send a message. Returns True if it was handed to the broker
 def publish(topic: str, message: dict, retain: bool = False) -> bool:
     if not is_connected():
         return False
-    info = _client.publish(topic, json.dumps(message), qos=1, retain=retain)
-    return info.rc == mqtt.MQTT_ERR_SUCCESS
+    mqtt.publish(topic, json.dumps(message), qos=1, retain=retain)
+    return True
 
 
 # ----- Messages from the Pi -----
@@ -73,14 +76,10 @@ async def get_device_user(db) -> models.User:
     return user
 
 
-# Save the readings from one message, then tell the Pi if the plant is OK or needs attention
-async def save_readings(payload: bytes) -> None:
-    try:
-        message = SensorMessage.model_validate_json(payload)
-    except ValidationError as error:
-        log.warning("MQTT: ignored a bad reading message: %s", error.errors()[0]["msg"])
-        return
-
+# Save the readings from one message, then tell the Pi if the plant is OK or needs attention.
+# fastapi-mqtt checks the message against SensorMessage first, and skips it if it does not fit
+@mqtt.subscribe(READINGS_TOPIC, qos=1)
+async def readings_handler(message: SensorMessage):
     values = {name: value for name, value in message.model_dump().items() if value is not None}
     if not values:
         return
@@ -102,61 +101,47 @@ async def save_readings(payload: bytes) -> None:
     publish(STATUS_TOPIC, {"state": "alert" if problems else "ok", "problems": problems}, retain=True)
 
 
-def _log_errors(future) -> None:
-    if future.exception():
-        log.error("MQTT: could not save readings: %r", future.exception())
-
-
-# ----- paho-mqtt callbacks (these run in paho's thread) -----
-
-def _on_connect(client, userdata, flags, reason_code, properties):
-    if reason_code.is_failure:
-        # Wrong username or password, or the broker refused us
-        log.error("MQTT: broker refused the connection: %s", reason_code)
-        return
-    log.info("MQTT: connected to %s:%s", settings.mqtt_host, settings.mqtt_port)
-    client.subscribe([(READINGS_TOPIC, 1), (PI_ONLINE_TOPIC, 1)])
-
-
-def _on_disconnect(client, userdata, flags, reason_code, properties):
-    if reason_code.is_failure:
-        log.warning("MQTT: lost the connection (%s), trying again...", reason_code)
-    else:
-        log.info("MQTT: disconnected")
-
-
-def _on_message(client, userdata, msg):
+# The Pi says "online" when it connects. The broker sends "offline" for it if it disappears
+@mqtt.subscribe(PI_ONLINE_TOPIC, qos=1)
+async def pi_online_handler(client, topic, payload, qos, properties):
     global pi_online
-    if msg.topic == PI_ONLINE_TOPIC:
-        pi_online = msg.payload == b"online"
-        log.info("MQTT: Raspberry Pi is %s", msg.payload.decode(errors="replace"))
-    elif msg.topic == READINGS_TOPIC and _loop is not None:
-        future = asyncio.run_coroutine_threadsafe(save_readings(msg.payload), _loop)
-        future.add_done_callback(_log_errors)
+    pi_online = payload == b"online"
+    log.info("MQTT: Raspberry Pi is %s", payload.decode(errors="replace"))
+
+
+@mqtt.on_connect()
+def connect_handler(client, flags, rc, properties):
+    log.info("MQTT: connected to %s:%s", settings.mqtt_host, settings.mqtt_port)
 
 
 # ----- Start and stop (called from main.py's lifespan) -----
 
+# Keep trying to connect, in case the broker is not running yet (e.g. it starts after the website)
+async def connect_until_ready() -> None:
+    while True:
+        try:
+            await mqtt.mqtt_startup()
+            return
+        except Exception as error:
+            log.warning("MQTT: could not connect to %s:%s (%s), trying again in 5 s",
+                        settings.mqtt_host, settings.mqtt_port, error)
+            await asyncio.sleep(5)
+
+
+_connect_task: asyncio.Task | None = None
+
+
 def start() -> None:
-    global _client, _loop
+    global _connect_task
     if not is_enabled():
         log.warning("MQTT: off, because MQTT_PASSWORD is not set in .env")
         return
-    _loop = asyncio.get_running_loop()
-    _client = mqtt.Client(CallbackAPIVersion.VERSION2, client_id=f"plant-website-{secrets.token_hex(3)}")
-    _client.username_pw_set(settings.mqtt_username, settings.mqtt_password.get_secret_value())
-    _client.on_connect = _on_connect
-    _client.on_disconnect = _on_disconnect
-    _client.on_message = _on_message
-    _client.reconnect_delay_set(min_delay=1, max_delay=30)
-    # connect_async + loop_start: does not block start-up, and keeps reconnecting if the broker is down
-    _client.connect_async(settings.mqtt_host, settings.mqtt_port, keepalive=30)
-    _client.loop_start()
+    # Runs in the background, so the website starts even if the broker is down
+    _connect_task = asyncio.create_task(connect_until_ready())
 
 
-def stop() -> None:
-    global _client
-    if _client is not None:
-        _client.disconnect()
-        _client.loop_stop()
-        _client = None
+async def stop() -> None:
+    if _connect_task is not None:
+        _connect_task.cancel()
+    if is_connected():
+        await mqtt.mqtt_shutdown()

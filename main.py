@@ -38,7 +38,7 @@ async def lifespan(_app: FastAPI):
     mqtt_client.start()
     yield
     # Shut-down: disconnect from MQTT and close the database connections
-    mqtt_client.stop()
+    await mqtt_client.stop()
     await engine.dispose()
 
 
