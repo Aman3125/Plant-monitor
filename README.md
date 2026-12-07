@@ -1,71 +1,203 @@
-# Plant-monitor
 # Plant Monitor
 
-A smart plant monitor. A Raspberry Pi measures the **temperature**, **humidity** and **light** around a plant and sends the readings over the internet to a website. The website shows the readings live and warns me when the plant needs attention.
+A smart plant monitor. A Raspberry Pi measures the **temperature**, **humidity** and **light** around a plant and sends the readings to a FastAPI website over **MQTT**. The website saves every reading, checks it against the plant's healthy range, and tells the Pi whether to show a green light or a red light and buzzer.
 
 ## The Idea
 
-Plants need the right amount of light and the right temperature to stay healthy. The monitor checks these **every ten seconds**:
+Plants need the right amount of light, warmth and moisture in the air. The monitor checks these **every ten seconds**:
 
-- If the plant is too hot, too dry or too dark, a red light and a buzzer warn me, and the website shows an alert.
-- If everything is fine, a green light stays on.
+- If the plant is too hot, too cold, too dry, too humid or too dark, the **red LED** comes on, the **buzzer** beeps three times, and the website saves an **alert**.
+- If everything is fine, the **green LED** stays on.
 
-## Hardware
+| Sensor | Healthy range |
+|--------|---------------|
+| Temperature | 10–30 °C |
+| Humidity | 30–80 % |
+| Light | 20–100 % |
 
-| Part | Purpose |
-|------|---------|
-| Raspberry Pi | The small computer that runs everything (not included in the kit, bought separately). |
-| DHT11 sensor | Measures the temperature and humidity of the air. |
-| Photoresistor | Measures how much light the plant is getting. Its reading goes through the ADC module. |
-| ADC module | Turns the light reading into a number the Raspberry Pi can understand. |
-| Thermistor | Optional third reading, such as a second temperature value. |
-| Green LED | Lights up when the plant is happy. |
-| Red LED | Lights up when the plant needs attention. |
-| 2 × 220 Ω resistors | Protect the LEDs from too much current. |
-| Active buzzer | Optional sound alert when something is wrong. |
-| Breadboard and jump wires | Connect all the parts together without soldering. |
-| GPIO cable and extension board | Connect the Raspberry Pi to the breadboard. |
+The ranges are set in [`sensor_limits.py`](sensor_limits.py).
 
-## How It Works
+## System Architecture
 
 ```mermaid
 flowchart LR
-    A[Sensors<br/>DHT11 · Photoresistor] --> B[Raspberry Pi]
-    B --  every ~10s --> C[FastAPI website<br/>on AWS]
-    C --> D[(Database)]
-    C -- alert command --> B
-    B --> E[Red LED + Buzzer<br/>or Green LED]
-    C --> F[Dashboard<br/>live readings & history]
+    subgraph Pi["Raspberry Pi"]
+        S["DHT11<br/>Photoresistor + ADC"] --> P["plant_pi.py"]
+        P --> O["Green LED · Red LED<br/>Buzzer"]
+    end
+    P -- "plant/readings<br/>every 10 s" --> B["Mosquitto<br/>MQTT broker"]
+    B -- "plant/status<br/>plant/commands" --> P
+    B <--> W["FastAPI website<br/>mqtt_client.py"]
+    W <--> D[("SQLite database<br/>users · readings<br/>alerts · commands")]
+    U["Browser<br/>login · dashboard"] -- "HTTPS" --> W
 ```
 
-1. The sensors measure the temperature, humidity and light.
-2. The Raspberry Pi reads the values and puts them into one small message.
-3. The Pi sends this message to the website using **MQTT**, about every ten seconds.
-4. The website receives the message and saves it in a database.
-5. The website checks the numbers against limits, such as too hot or too dark.
-6. If a limit is passed, the website shows an alert and sends a command back to the Pi.
-7. The Pi turns on the red light and the buzzer. If everything is fine, the green light stays on.
-8. I can log in to the website and see live readings and a chart of the history.
+1. The Pi reads the sensors and publishes one JSON message on `plant/readings`, for example `{"temperature": 21.5, "humidity": 48.0, "light": 63.2}`.
+2. The website receives it from the broker, checks it, saves one row per sensor and makes an alert for any value out of range.
+3. The website publishes `{"state": "ok"}` or `{"state": "alert", "problems": [...]}` on `plant/status`.
+4. The Pi shows the state on the LEDs, and beeps when an alert starts.
+5. A logged-in user sees the latest readings, a history chart for each sensor and recent alerts on the dashboard.
+6. The test buttons on the dashboard send `{"action": "buzzer"}` (or `red_led` / `green_led`) on `plant/commands`, and the Pi runs it.
+
+### MQTT topics
+
+| Topic | From → To | Message |
+|-------|-----------|---------|
+| `plant/readings` | Pi → website | Sensor values every 10 seconds |
+| `plant/status` | website → Pi | `ok` or `alert` with the problems. Retained, so the Pi gets it as soon as it reconnects |
+| `plant/commands` | website → Pi | A test command from the dashboard |
+| `plant/pi/online` | Pi → website | `online` / `offline`. Retained. `offline` is also the Pi's **last will**, sent by the broker if the Pi loses power or Wi-Fi |
 
 ## The Website
 
-The website is built with **FastAPI** and runs on an **AWS** cloud server with its own domain name.
+Built with **FastAPI**, Jinja templates and Bootstrap.
 
-- Users must register and log in before they can see anything.
-- The dashboard shows the latest readings, a chart of temperature, humidity and light over time, and a list of past alerts.
-- A button on the dashboard lets me test the buzzer or the lights remotely.
+- **Login required:** nobody can see a page without registering and logging in.
+- **Dashboard:**
+  - The latest temperature, humidity and light, each marked OK, Too high or Too low
+  - A history chart for each sensor, with the healthy range marked
+  - Recent alerts
+  - Buttons to test the buzzer and LEDs, and whether the Pi is online
+- **Sensor pages:** a table of every reading for one sensor, with the latest, lowest, highest and average.
+- **Alerts page:** every reading that was outside the healthy range.
+- **Account page:** change your username or email, log out, or delete your account.
+- **JSON API** at `/api` (see `/docs`), protected with login tokens.
+
+### API
+
+| Route | What it does |
+|-------|--------------|
+| `POST /api/user` | Register (open to everyone) |
+| `POST /api/user/token` | Log in and get a token (open to everyone) |
+| `POST /api/user/logout` | Log out of the website |
+| `GET /api/user/me` | The logged-in user |
+| `GET /api/user/{id}`, `PATCH`, `DELETE` | View a user, or change or delete your own account |
+| `GET /api/user/{id}/readings` | Every reading by one user |
+| `GET /api/reading`, `POST` | List readings, or add one |
+| `GET /api/reading/{id}`, `PUT`, `PATCH`, `DELETE` | View one reading, or change or delete your own |
+| `GET /api/alert` | The newest alerts |
+| `GET /api/command`, `POST` | List test commands, or send one to the Pi |
+
+Every route except register and login needs the header `Authorization: Bearer <token>`.
+
+## Security
+
+### Access to the website
+
+- Passwords are hashed with **Argon2** before they are saved. The real password is never stored.
+- Logging in gives a **JWT token** that expires after 30 minutes. It is signed with a secret key kept in `.env`, which is never committed.
+- Login always checks a password hash, even for a username that does not exist, so a wrong username takes as long as a wrong password and cannot be guessed from the response time.
+- The website pages use the token in an **HttpOnly, SameSite=Lax cookie**. JavaScript cannot read it, so a script injected into a page cannot steal it. With `COOKIE_SECURE=true` it is only sent over HTTPS.
+- The **API only accepts the Bearer token, never the cookie**, so another website cannot make a logged-in browser change data (CSRF).
+- Users can only change or delete their **own** readings and account. A user's email is only shown to that user.
+- All input is checked with Pydantic, for example only the three sensor names are accepted.
+
+### Access to the communication channels (MQTT)
+
+- Mosquitto refuses anyone without a **username and password** (`allow_anonymous false`).
+- The website and the Pi each have their **own login**. The password file stores them hashed and is not committed.
+- An **access list** ([`mosquitto/acl.conf`](mosquitto/acl.conf)) lets each user use only the topics it needs. The Pi cannot send commands or read other readings, and the website cannot pretend to be the Pi.
+- Readings outside what the sensors can measure, or that are not valid JSON, are ignored.
+
+### Data in transit
+
+- **Browser ↔ website:** HTTPS on AWS, with a Let's Encrypt certificate behind Nginx.
+- **Pi ↔ broker ↔ website:** MQTT over TLS on port 8883 on AWS, so readings and commands are encrypted.
+
+### Data at rest
+
+- Passwords (website and MQTT) are stored only as hashes.
+- Secrets (the JWT key and MQTT passwords) live in `.env` files that git ignores.
+- The SQLite database is a file on the server that only the website's service user can read. The server's disk is an encrypted AWS EBS volume.
+
+### The IoT device
+
+- The Pi only makes outgoing connections to the broker. It does not run a web server or accept incoming connections apart from SSH.
+- SSH uses a non-default username and password.
+- The Pi's MQTT password is kept in `pi/.env`, not in the code.
+
+## Hardware
+
+| Part | Purpose | Pin (BCM) |
+|------|---------|-----------|
+| Raspberry Pi | Runs `plant_pi.py` | |
+| DHT11 sensor | Temperature and humidity | GPIO4 |
+| Photoresistor + 10 kΩ resistor | Light level | ADC input A0 |
+| ADC module (ADS7830) | Turns the light reading into a number for the Pi | I2C: SDA GPIO2, SCL GPIO3 |
+| Green LED + 220 Ω resistor | The plant is happy | GPIO17 |
+| Red LED + 220 Ω resistor | The plant needs attention | GPIO27 |
+| Active buzzer | Beeps when an alert starts | GPIO22 |
+| Breadboard, jump wires, GPIO extension board | Connect everything without soldering | |
+
+Wiring details and Pi setup are in [`pi/README.md`](pi/README.md). [`pi/test_all.py`](pi/test_all.py) checks every connection.
 
 ## Tech Stack
 
-- **Device:** Raspberry Pi, DHT11, photoresistor + ADC, LEDs, buzzer
-- **Messaging:** MQTT with a Mosquitto broker (username and password for each device, topic access list)
-- **Backend:** FastAPI + database
-- **Hosting:** AWS with a custom domain
+- **Device:** Raspberry Pi, Python, gpiozero, Adafruit DHT, smbus2, paho-mqtt
+- **Messaging:** MQTT with a Mosquitto broker (a login for each device, topic access list, TLS on AWS)
+- **Backend:** FastAPI, fastapi-mqtt, async SQLAlchemy with SQLite, Pydantic, pwdlib (Argon2), PyJWT
+- **Frontend:** Jinja templates, Bootstrap 5, Chart.js
+- **Hosting:** AWS EC2 with Nginx, a custom domain and HTTPS (Let's Encrypt)
+
+## Project Structure
+
+```
+main.py             Web pages, start-up and error handling
+routers/            JSON API: user, reading, alert, command
+auth.py             Password hashing, login tokens, login cookie
+mqtt_client.py      The website's MQTT link to the Pi
+sensor_limits.py    Healthy ranges and alerts
+models.py           Database tables
+schemas.py          Request, response and MQTT message checks
+config.py           Settings read from .env
+database.py         Async database connection
+seed.py             Adds fake readings for testing
+fake_pi.py          Pretends to be the Pi, to test MQTT without hardware
+templates/          HTML pages
+static/             CSS, JavaScript and the logo
+mosquitto/          Broker config and access list
+pi/                 Code that runs on the Raspberry Pi
+```
+
+## Running It Locally
+
+1. Install the requirements and make the settings file:
+   ```
+   python -m venv .venv
+   .venv\Scripts\activate
+   pip install -r requirements.txt
+   copy .env.example .env
+   ```
+   Put a secret key in `.env`. Make one with `python -c "import secrets; print(secrets.token_hex(32))"`.
+2. Make the two MQTT users (the passwords file is not committed):
+   ```
+   mosquitto_passwd -c mosquitto/passwords website
+   mosquitto_passwd mosquitto/passwords plant_pi
+   ```
+   Put the `website` password in `.env` as `MQTT_PASSWORD`.
+3. Start the broker, then the website, in two terminals:
+   ```
+   mosquitto -c mosquitto/mosquitto.conf -v
+   uvicorn main:app --reload
+   ```
+4. Open http://127.0.0.1:8000 and register.
+5. Start the Pi with `python3 plant_pi.py` (see [`pi/README.md`](pi/README.md)), or test without it using `python fake_pi.py <plant_pi password>`.
+
+Optional: `python seed.py` adds 30 fake readings of each sensor.
+
+## Known Issues
+
+- If the Pi loses its connection to the broker, readings taken while it is offline are not saved. The Pi does not keep them to send later.
+- The DHT11 sometimes fails a reading. That temperature and humidity are skipped, and the next reading 10 seconds later is used.
+- The dashboard does not update by itself. Refresh the page to see new readings.
+- Whether the Pi is online is kept in memory, so after the website restarts it shows "Waiting to hear from the Raspberry Pi" until the Pi's next message.
+- The healthy ranges are the same for every plant and can only be changed in the code.
 
 ## Roadmap
 
-1. Get the DHT11 and the photoresistor working on the Raspberry Pi
-2. Add the LEDs and the buzzer
-3. Send messages with MQTT and build the FastAPI website with a database
-4. Add the login system and security, and move everything to AWS
-5. Record the screencast, finish the README, and complete the AI log and cover sheets
+1.  Get the DHT11 and the photoresistor working on the Raspberry Pi
+2.  Add the LEDs and the buzzer
+3.  Build the FastAPI website with a database, login and alerts
+4.  Send readings and commands with MQTT, secured with logins and an access list
+5.  Move everything to AWS with a custom domain, HTTPS and MQTT over TLS
+6.  Record the screencast, and complete the AI log and cover sheets
