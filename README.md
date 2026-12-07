@@ -58,7 +58,7 @@ The website is built with **FastAPI** and runs on an **AWS** cloud server with i
 ## Tech Stack
 
 - **Device:** Raspberry Pi, DHT11, photoresistor + ADC, LEDs, buzzer
-- **Messaging:** 
+- **Messaging:** MQTT with a Mosquitto broker (username and password for each device, topic access list)
 - **Backend:** FastAPI + database
 - **Hosting:** AWS with a custom domain
 

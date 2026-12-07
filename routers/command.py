@@ -1,7 +1,7 @@
 """API routes for test commands, mounted at /api/command. Every route needs a login.
 
-A command is saved when someone presses a test button on the dashboard.
-For now it is only recorded; later the server will send it to the Raspberry Pi over MQTT.
+A command is saved when someone presses a test button on the dashboard,
+then sent to the Raspberry Pi on the plant/commands MQTT topic.
 """
 from typing import Annotated
 
@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 import models
+import mqtt_client
 from auth import CurrentUser
 from database import get_db
 from schemas import CommandCreate, CommandResponse
@@ -38,11 +39,15 @@ async def get_commands(
     return result.scalars().all()
 
 
-# Save a test command, e.g. {"action": "buzzer"}
+# Save a test command, e.g. {"action": "buzzer"}, and send it to the Pi
 @router.post("", response_model=CommandResponse, status_code=status.HTTP_201_CREATED)
 async def create_command(command: CommandCreate, current_user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]):
     new_command = models.Command(action=command.action, user_id=current_user.id)
     db.add(new_command)
     await db.commit()
+    # Marked as sent only if the broker took it. Otherwise it stays "Waiting for Pi"
+    if mqtt_client.publish(mqtt_client.COMMANDS_TOPIC, {"id": new_command.id, "action": new_command.action}):
+        new_command.sent = True
+        await db.commit()
     await db.refresh(new_command, attribute_names=["author"])
     return new_command

@@ -90,6 +90,16 @@ class CommandResponse(CommandCreate):
     author: UserPublic
 
 
+# The message the Raspberry Pi publishes on plant/readings, e.g.
+# {"temperature": 21.5, "humidity": 48.0, "light": 63.2}
+# A value is null when that sensor could not be read. Values outside what the sensors can measure are rejected
+class SensorMessage(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    temperature: float | None = Field(default=None, ge=-40, le=80)
+    humidity: float | None = Field(default=None, ge=0, le=100)
+    light: float | None = Field(default=None, ge=0, le=100)
+
+
 # What the login endpoint sends back
 class Token(BaseModel):
     access_token: str

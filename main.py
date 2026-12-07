@@ -15,6 +15,7 @@ from sqlalchemy.orm import selectinload
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import models
+import mqtt_client
 from auth import COOKIE_NAME, LoginRequired, PageUser, get_user_from_token
 from database import Base, engine, get_db
 from routers import alert, command, reading, user
@@ -33,8 +34,11 @@ async def lifespan(_app: FastAPI):
     # Start-up: make the database tables if they do not exist yet
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+    # Connect to the MQTT broker to talk to the Raspberry Pi
+    mqtt_client.start()
     yield
-    # Shut-down: close the database connections
+    # Shut-down: disconnect from MQTT and close the database connections
+    mqtt_client.stop()
     await engine.dispose()
 
 
@@ -143,6 +147,8 @@ async def home(request: Request, current_user: PageUser, db: Annotated[AsyncSess
             "chart_data": chart_data,
             "recent_alerts": recent_alerts,
             "recent_commands": recent_commands,
+            "mqtt_connected": mqtt_client.is_connected(),
+            "pi_online": mqtt_client.pi_online,
             "sensor_readings": sensor_readings,
             "sensors": SENSORS,
             "title": "Plant Monitor",

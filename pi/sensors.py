@@ -43,7 +43,9 @@ class ADC:
         if self.chip == "ADS7830":
             # Single-ended input, the channel bits are in a special order on this chip
             command = 0x84 | (((channel << 2 | channel >> 1) & 0x07) << 4)
-            return self.bus.read_byte_data(self.address, command)
+            # Send the command, then read the answer (the same way as test_all.py)
+            self.bus.write_byte(self.address, command)
+            return self.bus.read_byte(self.address)
         # PCF8591: select the channel, then read twice because the first value is the old one
         self.bus.write_byte(self.address, 0x40 | channel)
         self.bus.read_byte(self.address)

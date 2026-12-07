@@ -69,9 +69,20 @@
   <!-- Test buttons for the hardware on the Raspberry Pi -->
   <h2 class="mb-3">Test the hardware</h2>
   <div class="content-section py-3 px-4 mb-4">
+    <!-- Is the website connected to the MQTT broker, and is the Pi online? -->
+    <p class="mb-2">
+      {% if not mqtt_connected %}
+        <span class="badge bg-secondary">○ MQTT not connected</span>
+      {% elif pi_online %}
+        <span class="badge bg-success">● Raspberry Pi online</span>
+      {% elif pi_online is none %}
+        <span class="badge bg-secondary">○ Waiting to hear from the Raspberry Pi</span>
+      {% else %}
+        <span class="badge bg-danger">○ Raspberry Pi offline</span>
+      {% endif %}
+    </p>
     <p class="text-body-secondary">
-      Press a button to send a test command to the plant monitor.
-      The Raspberry Pi will pick it up once it is connected.
+      Press a button to send a test command to the plant monitor over MQTT.
     </p>
     <div class="d-flex flex-wrap gap-2 mb-3">
       <button type="button" class="btn btn-outline-primary test-btn" data-action="buzzer">🔔 Buzzer</button>
@@ -88,7 +99,7 @@
             <small class="text-body-secondary">by {{ cmd.author.username }}</small>
           </span>
           <span>
-            <span class="badge {{ 'bg-success' if cmd.sent else 'bg-secondary' }}">{{ "Sent" if cmd.sent else "Waiting for Pi" }}</span>
+            <span class="badge {{ 'bg-success' if cmd.sent else 'bg-secondary' }}">{{ "Sent" if cmd.sent else "Not sent" }}</span>
             <small class="text-body-secondary ms-2">{{ cmd.date_timestamp.strftime('%d %b, %H:%M') }}</small>
           </span>
         </li>
@@ -147,8 +158,8 @@
       left.append(by);
       const right = document.createElement('span');
       const badge = document.createElement('span');
-      badge.className = 'badge bg-secondary';
-      badge.textContent = 'Waiting for Pi';
+      badge.className = cmd.sent ? 'badge bg-success' : 'badge bg-secondary';
+      badge.textContent = cmd.sent ? 'Sent' : 'Not sent';
       const time = document.createElement('small');
       time.className = 'text-body-secondary ms-2';
       time.textContent = 'just now';
@@ -179,7 +190,11 @@
           if (response.ok) {
             const cmd = await response.json();
             addCommandToList(cmd);
-            showSuccess(`${ACTION_NAMES[cmd.action]} test command saved.`);
+            if (cmd.sent) {
+              showSuccess(`${ACTION_NAMES[cmd.action]} test command sent to the plant monitor.`);
+            } else {
+              showError(`${ACTION_NAMES[cmd.action]} command was saved but not sent: the website is not connected to MQTT.`);
+            }
           } else {
             showError(getErrorMessage(await response.json()));
           }
