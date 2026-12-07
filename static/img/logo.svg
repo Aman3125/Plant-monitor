@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Plant Monitor logo">
+  <!-- Stem -->
+  <path d="M32 34 C32 27 33.5 21 37 16" fill="none" stroke="#2f9e5e" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M32.3 27 C30 24 27 22.5 23.5 22" fill="none" stroke="#2f9e5e" stroke-width="2" stroke-linecap="round"/>
+  <!-- Leaves: one leaf shape, moved and turned into place -->
+  <g fill="#34a865">
+    <path transform="translate(37 16) rotate(-58) scale(0.95)" d="M0 0 C5 -5 13 -5 18 0 C13 5 5 5 0 0 Z"/>
+    <path transform="translate(24 22.5) rotate(-160) scale(0.95)" d="M0 0 C5 -5 13 -5 18 0 C13 5 5 5 0 0 Z"/>
+    <path transform="translate(32 30) rotate(-195) scale(0.8)" d="M0 0 C5 -5 13 -5 18 0 C13 5 5 5 0 0 Z"/>
+    <path transform="translate(33 26) rotate(-20) scale(0.8)" d="M0 0 C5 -5 13 -5 18 0 C13 5 5 5 0 0 Z"/>
+  </g>
+  <!-- Pot -->
+  <path d="M15 34 H49 L45 54.5 Q44.6 56.5 42.5 56.5 H21.5 Q19.4 56.5 19 54.5 Z" fill="#1d4d40"/>
+  <!-- Sunflower-yellow band on the pot -->
+  <path d="M15.6 37 H48.4 L47.8 40 H16.2 Z" fill="#f4b400"/>
+  <!-- Saucer -->
+  <rect x="18" y="58" width="28" height="3" rx="1.5" fill="#1d4d40"/>
+</svg>

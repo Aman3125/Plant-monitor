@@ -25,15 +25,21 @@
           href="{{ url_for("static", path='css/main.css') }}">
 
     <!-- Set a theme color that matches your website's primary color -->
-    <meta name="theme-color" content="#527c9f">
+    <meta name="theme-color" content="#1e5a3c">
+
+    <!-- Browser tab icon: the plant logo -->
+    <link rel="icon" href="{{ url_for('static', path='img/logo.svg') }}" type="image/svg+xml">
   </head>
   <body class="d-flex flex-column min-vh-100">
     <header class="site-header">
-      <nav class="navbar navbar-expand-md bg-steel fixed-top"
+      <nav class="navbar navbar-expand-md bg-leaf fixed-top"
            data-bs-theme="dark">
         <div class="container">
-          <!-- Site name, links back to the dashboard -->
-          <a class="navbar-brand me-4" href="{{ url_for("sensor_readings") }}">Plant Monitor</a>
+          <!-- Logo and site name, links back to the dashboard -->
+          <a class="navbar-brand d-flex align-items-center me-4" href="{{ url_for("sensor_readings") }}">
+            <img class="brand-logo me-2" src="{{ url_for('static', path='img/logo.svg') }}" alt="" width="36" height="36">
+            Plant Monitor
+          </a>
           <!-- Menu button shown on small screens -->
           <button class="navbar-toggler"
                   type="button"
@@ -73,12 +79,12 @@
               {% if current_user is defined and current_user %}
                 <!-- Shown when logged in -->
                 <span class="navbar-text me-md-3">Hi, {{ current_user.username }}</span>
-                <a class="btn btn-light mb-2 mb-md-0 me-md-2" href="{{ url_for("account_page") }}">Account</a>
+                <a class="btn btn-warning mb-2 mb-md-0 me-md-2" href="{{ url_for("account_page") }}">Account</a>
                 <button class="btn btn-outline-light mb-2 mb-md-0 me-md-3" type="button" id="logoutBtn">Logout</button>
               {% elif request.url.path not in ["/login", "/register"] %}
                 <!-- Shown when logged out -->
                 <a class="btn btn-outline-light mb-2 mb-md-0 me-md-2" href="{{ url_for("login_page") }}">Login</a>
-                <a class="btn btn-light mb-2 mb-md-0 me-md-3" href="{{ url_for("register_page") }}">Register</a>
+                <a class="btn btn-warning mb-2 mb-md-0 me-md-3" href="{{ url_for("register_page") }}">Register</a>
               {% endif %}
               <div class="nav-item dropdown">
                 <a class="nav-link dropdown-toggle"
@@ -108,29 +114,13 @@
     </header>
 
     <main role="main" class="container">
-      <div class="row">
-        <!-- Each page's own content goes here -->
-        <div class="col-md-8">
-          {% block content %}
-          {% endblock content %}
-        </div>
-        <!-- Sidebar with information about the project -->
-        <aside class="col-md-4">
-          <div class="content-section py-3 px-4 mb-4">
-            <h3>About</h3>
-            <p class="text-body-secondary">A Raspberry Pi measures the plant's temperature, humidity and light and sends the readings to this page.</p>
-            <ul class="list-group">
-              <li class="list-group-item">Prototype</li>
-              <li class="list-group-item">Fake data for now</li>
-              <li class="list-group-item">MQTT coming next</li>
-            </ul>
-          </div>
-        </aside>
-      </div>
+      <!-- Each page's own content goes here -->
+      {% block content %}
+      {% endblock content %}
     </main>
 
     <!-- Footer -->
-    <footer class="mt-auto py-3 bg-body-tertiary border-top">
+    <footer class="mt-auto py-3 bg-body-tertiary site-footer">
       <div class="container text-center">
         <p class="text-body-secondary mb-0">
           © <span id="year"></span> IoT I-CA Plant Monitor

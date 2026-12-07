@@ -1,14 +1,81 @@
+/* Sunflower colours: leaf green, sunflower yellow and white */
+:root {
+  --leaf: #1e5a3c;
+  --leaf-light: #1e7a46;
+  --sunflower: #f4b400;
+}
+
+/* Green links and buttons instead of Bootstrap's blue */
+:root,
+[data-bs-theme="light"] {
+  --bs-link-color-rgb: 30, 122, 70;
+  --bs-link-hover-color-rgb: 21, 92, 52;
+}
+
+[data-bs-theme="dark"] {
+  --bs-link-color-rgb: 110, 207, 145;
+  --bs-link-hover-color-rgb: 150, 222, 175;
+}
+
+.btn-primary {
+  --bs-btn-bg: var(--leaf-light);
+  --bs-btn-border-color: var(--leaf-light);
+  --bs-btn-hover-bg: var(--leaf);
+  --bs-btn-hover-border-color: var(--leaf);
+  --bs-btn-active-bg: var(--leaf);
+  --bs-btn-active-border-color: var(--leaf);
+}
+
+.btn-outline-primary {
+  --bs-btn-color: var(--leaf-light);
+  --bs-btn-border-color: var(--leaf-light);
+  --bs-btn-hover-bg: var(--leaf-light);
+  --bs-btn-hover-border-color: var(--leaf-light);
+  --bs-btn-active-bg: var(--leaf);
+  --bs-btn-active-border-color: var(--leaf);
+}
+
+[data-bs-theme="dark"] .btn-outline-primary {
+  --bs-btn-color: #6ecf91;
+  --bs-btn-border-color: #6ecf91;
+}
+
 /* Space for the fixed navbar */
 body {
-  padding-top: 5rem;
+  padding-top: 5.5rem;
 }
 
-/* Blue colour of the navigation bar */
-.bg-steel {
-  background-color: #527c9f;
+/* Green navigation bar with a sunflower-yellow line underneath */
+.bg-leaf {
+  background-color: var(--leaf);
+  border-bottom: 3px solid var(--sunflower);
 }
 
-/* Boxes used for cards, readings and the sidebar */
+/* The logo sits on a small white circle so it shows up on the green navbar */
+.brand-logo {
+  background: #fff;
+  border-radius: 50%;
+  padding: 2px;
+}
+
+/* Sunflower-yellow line above the footer */
+.site-footer {
+  border-top: 3px solid var(--sunflower);
+}
+
+/* Login, register and account forms do not need the full page width */
+.form-page {
+  max-width: 34rem;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+/* The latest-reading cards on the dashboard get a yellow top edge */
+.content-section.stat-card {
+  border-top: 4px solid var(--sunflower);
+}
+
+/* Boxes used for cards, readings and forms */
 .content-section {
   background: var(--bs-tertiary-bg);
   border: 1px solid var(--bs-border-color);
@@ -18,7 +85,7 @@ body {
 /* Underline the tab for the page you are on */
 .navbar .nav-link.active {
   font-weight: 600;
-  border-bottom: 2px solid #fff;
+  border-bottom: 2px solid var(--sunflower);
 }
 
 /* Let the tables use the same background as the boxes around them */

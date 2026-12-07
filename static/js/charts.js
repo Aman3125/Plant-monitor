@@ -1,11 +1,11 @@
 // Draws one history chart per sensor on the dashboard with Chart.js.
 // Each sensor has its own unit, so each gets its own chart instead of sharing one axis.
 
-// Colours for light and dark mode. The line is blue; readings outside the healthy
-// range are drawn as bigger red dots, and the healthy range is two dashed grey lines.
+// Colours for light and dark mode. The line is leaf green to match the site; readings
+// outside the healthy range are drawn as bigger red dots, and the healthy range is two dashed grey lines.
 const COLOURS = {
-  light: { line: '#257de0', limit: '#8a8a8a' },
-  dark: { line: '#338ced', limit: '#9c9c9c' },
+  light: { line: '#1e7a46', limit: '#8a8a8a' },
+  dark: { line: '#6ecf91', limit: '#9c9c9c' },
 };
 
 const charts = [];

@@ -9,7 +9,7 @@
       {# Green badge when OK, grey with no data, red when out of range #}
       {% set badge = "bg-success" if item.status == "OK" else ("bg-secondary" if item.status == "No data" else "bg-danger") %}
       <div class="col">
-        <div class="content-section py-3 px-3 h-100 text-center">
+        <div class="content-section stat-card py-3 px-3 h-100 text-center">
           <h5 class="text-capitalize">{{ item.sensor }}</h5>
           {% if item.reading %}
             <p class="display-6 mb-2">{{ "%.1f"|format(item.reading.content) }} {{ item.unit }}</p>
@@ -46,67 +46,73 @@
   {# The chart numbers, read by the script below. tojson makes them safe to put in the page #}
   <script id="chartData" type="application/json">{{ chart_data|tojson }}</script>
 
-  <!-- The newest alerts -->
-  <div class="d-flex justify-content-between align-items-baseline mt-4 mb-3">
-    <h2 class="mb-0">Recent alerts</h2>
-    <a class="article-title" href="{{ url_for('alerts_page') }}">See all alerts</a>
-  </div>
-  <div class="content-section py-2 px-4 mb-4">
-    {% for alert in recent_alerts %}
-      <div class="d-flex justify-content-between align-items-center py-2{% if not loop.last %} border-bottom{% endif %}">
-        <div>
-          <span class="badge bg-danger me-2">{{ "▲" if alert.status == "Too high" else "▼" }} {{ alert.status }}</span>
-          <a class="article-title text-capitalize" href="{{ url_for('sensor_reading_page', sensor_reading_id=alert.reading.id) }}">{{ alert.reading.sensor }}</a>
-          {{ "%.1f"|format(alert.reading.content) }} {{ sensors[alert.reading.sensor].unit }}
-        </div>
-        <small class="text-body-secondary">{{ alert.date_timestamp.strftime('%d %b, %H:%M') }}</small>
+  <!-- Recent alerts and the test buttons, side by side on big screens -->
+  <div class="row g-4 mt-1 mb-4">
+    <div class="col-lg-6">
+      <!-- The newest alerts -->
+      <div class="d-flex justify-content-between align-items-baseline mb-3">
+        <h2 class="mb-0">Recent alerts</h2>
+        <a class="article-title" href="{{ url_for('alerts_page') }}">See all alerts</a>
       </div>
-    {% else %}
-      <p class="text-body-secondary my-2">No alerts. Every reading has been in the healthy range.</p>
-    {% endfor %}
-  </div>
-
-  <!-- Test buttons for the hardware on the Raspberry Pi -->
-  <h2 class="mb-3">Test the hardware</h2>
-  <div class="content-section py-3 px-4 mb-4">
-    <!-- Is the website connected to the MQTT broker, and is the Pi online? -->
-    <p class="mb-2">
-      {% if not mqtt_connected %}
-        <span class="badge bg-secondary">○ MQTT not connected</span>
-      {% elif pi_online %}
-        <span class="badge bg-success">● Raspberry Pi online</span>
-      {% elif pi_online is none %}
-        <span class="badge bg-secondary">○ Waiting to hear from the Raspberry Pi</span>
-      {% else %}
-        <span class="badge bg-danger">○ Raspberry Pi offline</span>
-      {% endif %}
-    </p>
-    <p class="text-body-secondary">
-      Press a button to send a test command to the plant monitor over MQTT.
-    </p>
-    <div class="d-flex flex-wrap gap-2 mb-3">
-      <button type="button" class="btn btn-outline-primary test-btn" data-action="buzzer">🔔 Buzzer</button>
-      <button type="button" class="btn btn-outline-danger test-btn" data-action="red_led">🔴 Red LED</button>
-      <button type="button" class="btn btn-outline-success test-btn" data-action="green_led">🟢 Green LED</button>
+      <div class="content-section py-2 px-4">
+        {% for alert in recent_alerts %}
+          <div class="d-flex justify-content-between align-items-center py-2{% if not loop.last %} border-bottom{% endif %}">
+            <div>
+              <span class="badge bg-danger me-2">{{ "▲" if alert.status == "Too high" else "▼" }} {{ alert.status }}</span>
+              <a class="article-title text-capitalize" href="{{ url_for('sensor_reading_page', sensor_reading_id=alert.reading.id) }}">{{ alert.reading.sensor }}</a>
+              {{ "%.1f"|format(alert.reading.content) }} {{ sensors[alert.reading.sensor].unit }}
+            </div>
+            <small class="text-body-secondary">{{ alert.date_timestamp.strftime('%d %b, %H:%M') }}</small>
+          </div>
+        {% else %}
+          <p class="text-body-secondary my-2">No alerts. Every reading has been in the healthy range.</p>
+        {% endfor %}
+      </div>
     </div>
-    <h6 class="mb-2">Recent commands</h6>
-    {% set action_names = {"buzzer": "Buzzer", "red_led": "Red LED", "green_led": "Green LED"} %}
-    <ul class="list-unstyled mb-0" id="commandList">
-      {% for cmd in recent_commands %}
-        <li class="d-flex justify-content-between py-1">
-          <span>
-            {{ action_names[cmd.action] }}
-            <small class="text-body-secondary">by {{ cmd.author.username }}</small>
-          </span>
-          <span>
-            <span class="badge {{ 'bg-success' if cmd.sent else 'bg-secondary' }}">{{ "Sent" if cmd.sent else "Not sent" }}</span>
-            <small class="text-body-secondary ms-2">{{ cmd.date_timestamp.strftime('%d %b, %H:%M') }}</small>
-          </span>
-        </li>
-      {% else %}
-        <li class="text-body-secondary" id="noCommands">No commands yet.</li>
-      {% endfor %}
-    </ul>
+    <div class="col-lg-6">
+      <!-- Test buttons for the hardware on the Raspberry Pi -->
+      <h2 class="mb-3">Test the hardware</h2>
+      <div class="content-section py-3 px-4">
+        <!-- Is the website connected to the MQTT broker, and is the Pi online? -->
+        <p class="mb-2">
+          {% if not mqtt_connected %}
+            <span class="badge bg-secondary">○ MQTT not connected</span>
+          {% elif pi_online %}
+            <span class="badge bg-success">● Raspberry Pi online</span>
+          {% elif pi_online is none %}
+            <span class="badge bg-secondary">○ Waiting to hear from the Raspberry Pi</span>
+          {% else %}
+            <span class="badge bg-danger">○ Raspberry Pi offline</span>
+          {% endif %}
+        </p>
+        <p class="text-body-secondary">
+          Press a button to send a test command to the plant monitor over MQTT.
+        </p>
+        <div class="d-flex flex-wrap gap-2 mb-3">
+          <button type="button" class="btn btn-outline-warning test-btn" data-action="buzzer">🔔 Buzzer</button>
+          <button type="button" class="btn btn-outline-danger test-btn" data-action="red_led">🔴 Red LED</button>
+          <button type="button" class="btn btn-outline-success test-btn" data-action="green_led">🟢 Green LED</button>
+        </div>
+        <h6 class="mb-2">Recent commands</h6>
+        {% set action_names = {"buzzer": "Buzzer", "red_led": "Red LED", "green_led": "Green LED"} %}
+        <ul class="list-unstyled mb-0" id="commandList">
+          {% for cmd in recent_commands %}
+            <li class="d-flex justify-content-between py-1">
+              <span>
+                {{ action_names[cmd.action] }}
+                <small class="text-body-secondary">by {{ cmd.author.username }}</small>
+              </span>
+              <span>
+                <span class="badge {{ 'bg-success' if cmd.sent else 'bg-secondary' }}">{{ "Sent" if cmd.sent else "Not sent" }}</span>
+                <small class="text-body-secondary ms-2">{{ cmd.date_timestamp.strftime('%d %b, %H:%M') }}</small>
+              </span>
+            </li>
+          {% else %}
+            <li class="text-body-secondary" id="noCommands">No commands yet.</li>
+          {% endfor %}
+        </ul>
+      </div>
+    </div>
   </div>
 
   <!-- The 20 newest readings from all sensors -->
