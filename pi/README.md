@@ -26,7 +26,7 @@ Pin numbers are BCM (GPIO) numbers. Change them in `config.py` if you use differ
 2. Check the ADC is found: `i2cdetect -y 1` should show `48` or `4b`.
 3. Install the libraries. `--system-site-packages` lets the venv use the gpiozero that comes with Raspberry Pi OS:
    ```
-   sudo apt install python3-venv python3-gpiozero libgpiod2
+   sudo apt install python3-venv python3-gpiozero
    python3 -m venv --system-site-packages venv
    source venv/bin/activate
    pip install -r requirements.txt
