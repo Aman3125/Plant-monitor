@@ -21,15 +21,24 @@ The ranges are set in [`sensor_limits.py`](sensor_limits.py).
 
 ```mermaid
 flowchart LR
-    subgraph Pi["Raspberry Pi"]
+    subgraph Pi["Raspberry Pi (at home)"]
         S["DHT11<br/>Photoresistor + ADC"] --> P["plant_pi.py"]
         P --> O["Green LED · Red LED<br/>Buzzer"]
     end
-    P -- "plant/readings<br/>every 10 s" --> B["Mosquitto<br/>MQTT broker"]
-    B -- "plant/status<br/>plant/commands" --> P
-    B <--> W["FastAPI website<br/>mqtt_client.py"]
-    W <--> D[("SQLite database<br/>users · readings<br/>alerts · commands")]
-    U["Browser<br/>login · dashboard"] -- "HTTPS" --> W
+    subgraph AWS["AWS EC2 server · plantmonitor.garden"]
+        N["Nginx<br/>HTTPS (Let's Encrypt)"]
+        subgraph Docker["Docker Compose"]
+            B["mosquitto<br/>MQTT broker"]
+            W["fastapi_app<br/>FastAPI website"]
+        end
+        D[("SQLite database<br/>users · readings<br/>alerts · commands")]
+        N -- "port 8000" --> W
+        W <-->|"MQTT 1883<br/>inside Docker"| B
+        W <--> D
+    end
+    P -- "plant/readings every 10 s<br/>MQTT over TLS, port 8883" --> B
+    B -- "plant/status · plant/commands" --> P
+    U["Browser<br/>login · dashboard"] -- "HTTPS, port 443" --> N
 ```
 
 1. The Pi reads the sensors and publishes one JSON message on `plant/readings`, for example `{"temperature": 21.5, "humidity": 48.0, "light": 63.2}`.
