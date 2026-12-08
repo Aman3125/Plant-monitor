@@ -31,15 +31,18 @@ flowchart LR
             B["mosquitto<br/>MQTT broker"]
             W["fastapi_app<br/>FastAPI website"]
         end
-        D[("SQLite database<br/>users · readings<br/>alerts · commands")]
+        D[("SQLite database<br/>users · readings · alerts · commands<br/>passwords hashed (Argon2)<br/>file only owner can read<br/>on an encrypted EBS disk")]
         N -- "port 8000" --> W
         W <-->|"MQTT 1883<br/>inside Docker"| B
         W <--> D
     end
-    P -- "plant/readings every 10 s<br/>MQTT over TLS, port 8883" --> B
+    P -- "plant/readings every 10 s<br/>MQTT over TLS, port 8883<br/>username + password, topic access list" --> B
     B -- "plant/status · plant/commands" --> P
-    U["Browser<br/>login · dashboard"] -- "HTTPS, port 443" --> N
+    U["Browser<br/>login · dashboard"] -- "HTTPS, port 443<br/>login token in HttpOnly cookie" --> N
 ```
+
+**In transit:** browser ↔ server uses HTTPS, and Pi ↔ broker uses MQTT over TLS. Both use the Let's Encrypt certificate. MQTT port 1883 is only used inside Docker on the server.
+**At rest:** passwords are hashed, secrets are in `.env` files that are not committed, the database file can only be read by its owner, and the server's disk is encrypted.
 
 1. The Pi reads the sensors and publishes one JSON message on `plant/readings`, for example `{"temperature": 21.5, "humidity": 48.0, "light": 63.2}`.
 2. The website receives it from the broker, checks it, saves one row per sensor and makes an alert for any value out of range.
