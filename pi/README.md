@@ -32,7 +32,8 @@ Pin numbers are BCM (GPIO) numbers. Change them in `config.py` if you use differ
    pip install -r requirements.txt
    ```
 4. Copy `.env.example` to `.env` and fill it in:
-   - `MQTT_HOST`: the laptop's IP address while testing at home (run `ipconfig` on the laptop), the AWS domain later
+   - `MQTT_HOST`: the laptop's IP address while testing at home (run `ipconfig` on the laptop), or `plantmonitor.garden` for the AWS server
+   - `MQTT_PORT` and `MQTT_TLS`: `1883` and `false` at home, `8883` and `true` for AWS (encrypted)
    - `MQTT_PASSWORD`: the password given to the `plant_pi` user with `mosquitto_passwd`
 
 ## Run
@@ -60,3 +61,15 @@ The test buttons on the dashboard arrive on `plant/commands`: the buzzer sounds 
 Press Ctrl+C to stop. The website then shows the Pi as offline. If the Pi loses power or Wi-Fi, the broker's "last will" message does the same.
 
 If the light reading goes up when you cover the photoresistor, set `INVERT_LIGHT = True` in `config.py`.
+
+## Start on boot
+
+[`plant-monitor.service`](plant-monitor.service) makes the Pi start `plant_pi.py` by itself when it turns on, and restart it if it stops:
+```
+sudo cp plant-monitor.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now plant-monitor
+```
+
+Check it is running with `systemctl status plant-monitor`, and see its output with `journalctl -u plant-monitor -f`.
+Stop it with `sudo systemctl stop plant-monitor` before running `python3 plant_pi.py` by hand.

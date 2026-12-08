@@ -1,0 +1,19 @@
+# Starts plant_pi.py when the Raspberry Pi turns on, and restarts it if it stops.
+# Install it with the commands in pi/README.md ("Start on boot").
+[Unit]
+Description=Plant monitor (sends readings to the website over MQTT)
+# Wait for Wi-Fi before starting
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=aman3125
+WorkingDirectory=/home/aman3125/Plant-monitor/pi
+ExecStart=/home/aman3125/Plant-monitor/pi/venv/bin/python3 plant_pi.py
+Restart=always
+RestartSec=10
+# Show print() output straight away in journalctl
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

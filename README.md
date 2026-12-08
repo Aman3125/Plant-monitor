@@ -108,7 +108,7 @@ Every route except register and login needs the header `Authorization: Bearer <t
 
 - Passwords (website and MQTT) are stored only as hashes.
 - Secrets (the JWT key and MQTT passwords) live in `.env` files that git ignores.
-- The SQLite database is a file on the server that only the website's service user can read. The server's disk is an encrypted AWS EBS volume.
+- The SQLite database is a file on the server that only its owner can read (permissions 600). The server's disk is an encrypted AWS EBS volume.
 
 ### The IoT device
 
@@ -180,10 +180,31 @@ pi/                 Code that runs on the Raspberry Pi
    mosquitto -c mosquitto/mosquitto.conf -v
    uvicorn main:app --reload
    ```
-4. Open http://127.0.0.1:8000 and register.
+4. Open http://127.0.0.1:8000 and register. (On the laptop, keep `COOKIE_SECURE=false`, because it has no HTTPS.)
 5. Start the Pi with `python3 plant_pi.py` (see [`pi/README.md`](pi/README.md)), or test without it using `python fake_pi.py <plant_pi password>`.
 
 Optional: `python seed.py` adds 30 fake readings of each sensor.
+
+## Deployment on AWS
+
+The live site is **https://plantmonitor.garden**.
+
+- **Server:** an AWS EC2 `t3.micro` running Ubuntu 24.04, with an Elastic IP (`16.170.123.236`) and an encrypted 20 GB disk.
+- **Firewall (security group):** only SSH (22, from one home IP address), HTTP (80), HTTPS (443) and MQTT over TLS (8883) are open.
+- **Domain:** `plantmonitor.garden`, bought on Porkbun. Two DNS `A` records (`@` and `www`) point at the Elastic IP.
+- **Docker Compose** ([`docker-compose.yml`](docker-compose.yml)) runs two containers:
+  - `fastapi_app`, the website, built from the [`Dockerfile`](Dockerfile). Only Nginx on the server can reach it (port 8000 on `127.0.0.1`).
+  - `mosquitto`, the broker, with [`mosquitto/mosquitto-aws.conf`](mosquitto/mosquitto-aws.conf). The website connects inside Docker on 1883, which is not open to the internet. The Pi connects on 8883 with TLS.
+- **Nginx** ([`nginx/plant-monitor.conf`](nginx/plant-monitor.conf)) passes requests to the website. **Certbot** got a free Let's Encrypt certificate, turned on HTTPS and sends `http://` visitors to `https://`.
+- Mosquitto uses the same certificate. A Certbot hook copies it to `mosquitto/secrets/` and restarts Mosquitto after every renewal.
+- **Secrets on the server:** `.env` (a new `SECRET_KEY`, `COOKIE_SECURE=true` and the website's MQTT password) and `mosquitto/secrets/` (MQTT password file and certificate). Neither is in git, and only their owners can read them.
+
+To update the server after pushing new code:
+```
+cd ~/Plant-monitor
+git pull
+sudo docker compose up -d --build
+```
 
 ## Known Issues
 
