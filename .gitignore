@@ -7,3 +7,6 @@ readings.db
 
 # Mosquitto password file (made with mosquitto_passwd, never committed)
 mosquitto/passwords
+
+# TLS certificate and password file on the AWS server
+mosquitto/secrets/

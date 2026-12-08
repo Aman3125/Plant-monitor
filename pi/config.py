@@ -32,6 +32,8 @@ READ_INTERVAL_SECONDS = 10
 # The broker's address: your laptop's IP address for now, the AWS domain later
 MQTT_HOST = os.environ.get("MQTT_HOST", "localhost")
 MQTT_PORT = int(os.environ.get("MQTT_PORT", "1883"))
+# true on AWS: the connection to the broker is encrypted with TLS (port 8883)
+MQTT_TLS = os.environ.get("MQTT_TLS", "false").lower() == "true"
 # The Pi logs in to the broker as the "plant_pi" user
 MQTT_USERNAME = os.environ.get("MQTT_USERNAME", "plant_pi")
 MQTT_PASSWORD = os.environ.get("MQTT_PASSWORD", "")

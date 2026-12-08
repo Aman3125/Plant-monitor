@@ -1,0 +1,29 @@
+services:
+  fastapi_app:
+    build: .
+    # Only Nginx on the server can reach the website. Nginx adds HTTPS in front of it
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      - mosquitto
+    # SECRET_KEY, COOKIE_SECURE and MQTT_PASSWORD come from .env (never committed)
+    env_file: .env
+    environment:
+      - MQTT_HOST=mosquitto
+      - MQTT_PORT=1883
+    # Keep the database on the server's disk, so it is not lost when the container is rebuilt
+    volumes:
+      - ./readings.db:/app/readings.db
+    restart: unless-stopped
+
+  mosquitto:
+    image: eclipse-mosquitto:2
+    # Only the TLS port is open to the internet. The website uses 1883 inside Docker
+    ports:
+      - "8883:8883"
+    volumes:
+      - ./mosquitto/mosquitto-aws.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mosquitto/acl.conf:/mosquitto/config/acl.conf:ro
+      # The password file and the TLS certificate (not committed)
+      - ./mosquitto/secrets:/mosquitto/secrets
+    restart: unless-stopped

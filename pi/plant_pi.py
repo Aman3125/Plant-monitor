@@ -26,6 +26,9 @@ def make_client(outputs: Outputs) -> mqtt.Client:
     # If the Pi loses power or Wi-Fi, the broker tells the website it is offline
     client.will_set(config.ONLINE_TOPIC, "offline", qos=1, retain=True)
     client.reconnect_delay_set(min_delay=1, max_delay=30)
+    # On AWS: encrypt the connection, and check the broker's certificate is real
+    if config.MQTT_TLS:
+        client.tls_set()
 
     def on_connect(client, userdata, flags, reason_code, properties):
         if reason_code.is_failure:
